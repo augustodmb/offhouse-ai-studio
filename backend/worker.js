@@ -1,7 +1,7 @@
 // OFFHOUSE AI Studio 0.3 — Cloudflare Worker
 // Configure REPLICATE_API_TOKEN e STUDIO_PASSWORD em Settings > Variables and Secrets (Secret).
 const ALLOWED_ORIGIN = "https://augustodmb.github.io";
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const CLARITY_VERSION = "dfad41707589d68ecdccd1dfa600d55a208f9310748e44bfe35b4a6291453d5e";
 function cors() {return {"Access-Control-Allow-Origin":ALLOWED_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Vary":"Origin","Cache-Control":"no-store"};}
 function json(payload,status=200){return new Response(JSON.stringify(payload),{status,headers:{"Content-Type":"application/json; charset=utf-8",...cors()}});}
@@ -11,11 +11,11 @@ export default {
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors()});
   if(request.method==="GET")return json({service:"OFFHOUSE AI Studio / ENHANCER",version:VERSION,configured:!!(env.REPLICATE_API_TOKEN&&env.STUDIO_PASSWORD)});
   if(request.method!=="POST")return json({error:"Método não permitido"},405);
-  if(!env.REPLICATE_API_TOKEN||!env.STUDIO_PASSWORD)return json({error:"Configure REPLICATE_API_TOKEN e STUDIO_PASSWORD como Secrets no Worker."},503);
+  if(!env.STUDIO_PASSWORD)return json({error:"Configure REPLICATE_API_TOKEN e STUDIO_PASSWORD como Secrets no Worker."},503);
   if(request.headers.get("Authorization")!=="Bearer "+env.STUDIO_PASSWORD)return json({error:"Senha do Studio inválida."},401);
   try{
    const body=await request.json();
-   if(body.action==="status")return json({ok:true,version:VERSION,enhancer:true});
+   if(body.action==="status")return json({ok:true,version:VERSION,enhancer:true,providers:{replicate:!!env.REPLICATE_API_TOKEN,openai:!!env.OPENAI_API_KEY,gemini:!!env.GEMINI_API_KEY}});
    if(body.action==="download"){
     const url=new URL(body.url);
     if(url.protocol!=="https:" || !(url.hostname==="replicate.delivery"||url.hostname.endsWith(".replicate.delivery")||url.hostname==="replicate.com"||url.hostname.endsWith(".replicate.com")))
@@ -26,6 +26,27 @@ export default {
     if(!ct.startsWith("image/")&&!ct.startsWith("application/octet-stream"))return json({error:"Resposta não é uma imagem."},502);
     return new Response(upstream.body,{status:200,headers:{...cors(),"Content-Type":ct}});
    }
+   if(body.action==="enhance" && ["openai","gemini"].includes(body.provider)){
+    const match=typeof body.image==="string"&&body.image.length<=12000000&&body.image.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if(!match)return json({error:"Imagem inválida."},400);
+    const prompt="Enhance the supplied architectural image. Preserve geometry, composition, camera, materials and object positions. Improve realistic lighting and fine textures without redesign. "+String(body.prompt||"").slice(0,2000);
+    let r, data, encoded, mime="image/png";
+    if(body.provider==="openai"){
+      if(!env.OPENAI_API_KEY)return json({error:"Configure OPENAI_API_KEY no Worker."},503);
+      const bytes=Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0));
+      const form=new FormData();form.append("model",env.OPENAI_IMAGE_MODEL||"gpt-image-2");form.append("image",new Blob([bytes],{type:"image/"+match[1]}),"source."+match[1]);form.append("prompt",prompt);form.append("size","auto");
+      r=await fetch("https://api.openai.com/v1/images/edits",{method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY},body:form});
+      data=await r.json();encoded=data.data?.[0]?.b64_json;
+    }else{
+      if(!env.GEMINI_API_KEY)return json({error:"Configure GEMINI_API_KEY no Worker."},503);
+      r=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{method:"POST",headers:{"x-goog-api-key":env.GEMINI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:env.GEMINI_IMAGE_MODEL||"gemini-3.1-flash-image",input:[{type:"text",text:prompt},{type:"image",data:match[2],mime_type:"image/"+match[1]}]})});
+      data=await r.json();const part=data.steps?.flatMap(s=>s.content||[]).find(p=>p.type==="image"&&p.data);encoded=part?.data;mime=part?.mime_type||mime;
+    }
+    if(!r.ok)return json({error:data.error?.message||"Erro do provedor HTTP "+r.status},502);
+    if(!encoded)return json({error:"Provedor não retornou imagem."},502);
+    return json({status:"succeeded",inlineImage:"data:"+mime+";base64,"+encoded});
+   }
+   if(!env.REPLICATE_API_TOKEN)return json({error:"Configure REPLICATE_API_TOKEN no Worker."},503);
    const headers={"Authorization":"Bearer "+env.REPLICATE_API_TOKEN,"Content-Type":"application/json"};
    let endpoint="",method="GET",payload=null;
    if(body.action==="poll"){
