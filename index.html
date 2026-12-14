@@ -61,7 +61,7 @@ footer{font-size:12px;color:#8f9a91;padding:22px 0;line-height:1.6}
 </style>
 </head>
 <body>
-<header><div class="brand">OFFHOUSE <span>/ AI STUDIO</span></div><nav><a href="./">ENHANCER</a><a href="./legacy.html">Editor anterior</a><span class="pill">V0.4</span></nav></header>
+<header><div class="brand">OFFHOUSE <span>/ AI STUDIO</span></div><nav><a href="./">ENHANCER</a><a href="./legacy.html">Editor anterior</a><span class="pill">V0.4.1</span></nav></header>
 <main>
 <div class="intro"><div><span class="eyebrow">Arquitetura · Fotografia · Visualização</span><h1>AI Image Enhancer</h1><p class="sub">Amplie e aprimore imagens com super-resolução por IA. Escolha a preservação fiel ou a reconstrução generativa de texturas arquitetônicas.</p></div></div>
 <div class="layout">
@@ -90,7 +90,7 @@ footer{font-size:12px;color:#8f9a91;padding:22px 0;line-height:1.6}
 <div class="group" id="promptGroup" hidden><div class="label">ORIENTAÇÃO ADICIONAL</div><textarea id="prompt" placeholder="Ex.: melhorar textura da madeira e reflexos, preservando o projeto original."></textarea></div>
 <button class="action primary wide" id="enhanceBtn">ENHANCE IMAGE</button>
 <p class="note">O processamento usa o provedor selecionado e pode gerar cobranças. As imagens são enviadas ao provedor durante a execução.</p>
-<details id="connection"><summary>Conectar motor de IA</summary>
+<details id="connection" open><summary>Conectar motores de IA</summary><div id="providerConnections" style="display:grid;gap:10px;margin-top:14px"><div style="border:1px solid #465149;border-radius:9px;padding:12px"><strong>ChatGPT / OpenAI</strong><p id="conn-openai" class="note">Não verificado</p><a class="action" style="display:inline-block;text-decoration:none" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Acessar conta / criar chave</a><p class="note">Secret no Worker: OPENAI_API_KEY</p><button class="action" type="button" data-connect="openai">Selecionar motor</button></div><div style="border:1px solid #465149;border-radius:9px;padding:12px"><strong>Google Gemini</strong><p id="conn-gemini" class="note">Não verificado</p><a class="action" style="display:inline-block;text-decoration:none" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Acessar conta / criar chave</a><p class="note">Secret no Worker: GEMINI_API_KEY</p><button class="action" type="button" data-connect="gemini">Selecionar motor</button></div><div style="border:1px solid #465149;border-radius:9px;padding:12px"><strong>Replicate</strong><p id="conn-replicate" class="note">Não verificado</p><a class="action" style="display:inline-block;text-decoration:none" href="https://replicate.com/account/api-tokens" target="_blank" rel="noopener noreferrer">Acessar conta / criar chave</a><p class="note">Secret no Worker: REPLICATE_API_TOKEN</p><button class="action" type="button" data-connect="replicate">Selecionar motor</button></div></div><p class="note">Acesse sua conta no site oficial. A chave deve ser cadastrada como Secret na Cloudflare. Não informe sua senha pessoal aqui.</p>
 <label>Endereço do Worker (HTTPS)</label><input id="apiurl" type="url" spellcheck="false">
 <label>Senha do Studio (não armazenada)</label><input id="apipass" type="password" autocomplete="off">
 <button class="action" id="testBtn" style="margin-top:12px">Testar conexão (sem gerar imagem)</button>
@@ -141,7 +141,7 @@ async function call(body,blobResponse){
  if(!res.ok)throw Error(typeof data.error==="string"?data.error:JSON.stringify(data.error||("HTTP "+res.status)));
  return data;
 }
-async function check(){const data=await call({action:"status"});if(!data.enhancer||!data.version||Number(data.version.split(".")[1])<4)throw Error("Worker antigo detectado. Copie a versão nova de backend/worker.js para Cloudflare e clique em Deploy.");if(!data.providers?.[$("provider").value])throw Error("Chave do motor selecionado não configurada no Worker.");engineReady=true;return data;}
+async function check(){const data=await call({action:"status"});if(!data.enhancer||!data.version||Number(data.version.split(".")[1])<4)throw Error("Worker antigo detectado. Copie a versão nova de backend/worker.js para Cloudflare e clique em Deploy.");for(const id of ["openai","gemini","replicate"]){$("conn-"+id).textContent=data.providers?.[id]?"Chave cadastrada no servidor (API ainda não testada)":"Chave não cadastrada";}if(!data.providers?.[$("provider").value])throw Error("Chave do motor selecionado não configurada no Worker.");engineReady=true;return data;}
 $("testBtn").onclick=async()=>{try{status("Verificando conexão...");const data=await check();status("Conexão validada. Backend ENHANCER "+data.version+" ativo. Nenhum processamento cobrado neste teste.","ok");}catch(e){status("Conexão não validada: "+e.message,"err");$("connection").open=true;}};
 function imagePayload(){
  const max=2048,r=Math.min(1,max/Math.max(source.naturalWidth,source.naturalHeight));
@@ -185,6 +185,7 @@ $("enhanceBtn").onclick=async()=>{
 };
 $("downloadBtn").onclick=()=>{if(!outputUrl)return;const a=document.createElement("a");a.href=outputUrl;a.download="offhouse-enhancer-"+mode+".png";document.body.append(a);a.click();a.remove();};
 $("provider").onchange=()=>{engineReady=false;const rep=$("provider").value==="replicate";$("scaleGroup").hidden=!rep;document.querySelector(".modes").parentElement.hidden=!rep;$("generativeOptions").hidden=!rep||mode==="precision";$("promptGroup").hidden=rep&&mode==="precision";$("providerNote").textContent=rep?"Ampliação real por IA com Replicate.":"Edição generativa; resolução definida pelo modelo, sem garantia de upscale ou fidelidade integral.";};
+document.querySelectorAll("[data-connect]").forEach(b=>b.onclick=()=>{$("provider").value=b.dataset.connect;$("provider").onchange();status("Motor selecionado. Informe a senha do Studio e teste a conexão.");});
 chooseMode("precision");
 })();
 </script>
